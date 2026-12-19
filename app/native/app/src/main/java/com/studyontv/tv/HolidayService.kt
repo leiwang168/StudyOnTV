@@ -41,6 +41,10 @@ object HolidayService {
     /** 同步某一年；先试国内可访问的接口和 CDN，全部失败时用内置数据。 */
     fun fetch(context: Context, year: Int): JSONObject {
         require(year in 2000..2100) { "年份不正确" }
+        if (LocalOnlyGuard.enabled) {
+            val text = context.assets.open("holidays/$year.json").use { it.readBytes().toString(Charsets.UTF_8) }
+            return save(context, year, parse(JSONObject(text)), "内置数据")
+        }
         val sources = listOf(
             "jiejiari" to "https://api.jiejiariapi.com/v1/holidays/$year",
             "jsDelivr" to "https://fastly.jsdelivr.net/gh/NateScarlet/holiday-cn@master/$year.json",
@@ -106,8 +110,16 @@ object HolidayService {
         }
         try {
             require(connection.responseCode in 200..299) { "节假日服务返回 HTTP ${connection.responseCode}" }
-            val bytes = connection.inputStream.use { it.readBytes() }
-            require(bytes.size < 1_000_000) { "节假日数据过大" }
+            val bytes = connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var n: Int
+                while (input.read(buf).also { n = it } >= 0) {
+                    require(out.size() + n < 1_000_000) { "节假日数据过大" }
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
             return JSONObject(String(bytes, Charsets.UTF_8))
         } finally { connection.disconnect() }
     }

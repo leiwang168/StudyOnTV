@@ -1,3 +1,7 @@
+# 个人版 TV 更新
+
+个人版只使用 `leiwang168/StudyOnTV` 的 GitHub 正式 Release。标签 `vX.Y.Z` 对应 `StudyOnTV-TV-vX.Y.Z.apk`；附件须提供 SHA-256，且 APK 包名与签名必须匹配、versionCode 必须递增。先在 parent-ui 执行 `npm ci`、`npm test`、`npm run build`，再构建 TV。发布要求见 AGENTS.md。下文为旧版上游说明，不适用于个人版。
+
 # 版本检查与更新提示
 
 客户端回到学习页时检查最新 Release，**有新版才提示**，结果缓存 6 小时。GitHub 不稳定时会自动换用其他来源（见下文「镜像与备用来源」）。

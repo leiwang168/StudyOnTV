@@ -1,0 +1,7 @@
+/* Browser practice only: never cache parent APIs, credentials or the controlled-device pages. */
+var CACHE='studyontv-practice-v2';
+var FILES=['./practice.html','./assets/css/practice.css','./assets/js/i18n.js','./assets/js/practice.js','./assets/i18n/zh-CN.json','./assets/i18n/en.json'];
+var I18N_PACK_RE=/^\/assets\/i18n\/[A-Za-z0-9_-]+\.json$/;
+self.addEventListener('install',function(event){event.waitUntil(caches.open(CACHE).then(function(cache){return cache.addAll(FILES);}).then(function(){return self.skipWaiting();}));});
+self.addEventListener('activate',function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.filter(function(key){return key.indexOf('studyontv-practice-')===0&&key!==CACHE;}).map(function(key){return caches.delete(key);}));}).then(function(){return self.clients.claim();}));});
+self.addEventListener('fetch',function(event){var url=new URL(event.request.url);if(event.request.method!=='GET'||url.origin!==self.location.origin)return;var matched=FILES.some(function(file){return new URL(file,self.location.href).pathname===url.pathname;})||url.pathname==='/practice'||I18N_PACK_RE.test(url.pathname);if(!matched)return;event.respondWith(fetch(event.request).then(function(response){if(response.ok){var copy=response.clone();caches.open(CACHE).then(function(cache){cache.put(event.request,copy);});}return response;}).catch(function(){return caches.match(url.pathname==='/practice'?'./practice.html':event.request);}));});

@@ -1,3 +1,7 @@
+# 个人版 v1.0.2 后台恢复
+
+采用 v0.6.9 的 RevivalListener 与 GuardSync，使用个人包名和独立同步账户类型。通知监听和无障碍恢复共用 GuardSync，不再并行运行旧版 BackgroundRecovery。以下为旧版本记录，不代表本次真机验收结果。
+
 # 个人版内置后台恢复
 
 `0.3.21-local.2` 参考 Aerial 的通知监听重绑定机制：系统重新绑定 `RevivalListener` 后，只恢复本应用的无障碍服务，再由无障碍启动已有的 `GateService`。恢复尝试有次数限制；不读取通知、不创建同步账户、不维持无限轮询。借鉴来源和 MIT 许可保存在 APK 的 `assets/notices/aerial-tv.txt`。

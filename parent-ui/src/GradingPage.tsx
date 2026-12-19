@@ -1,45 +1,302 @@
-import {useEffect,useState} from 'react';
-import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
-import {ClipboardCheck,RefreshCw,Bot,PlugZap} from 'lucide-react';
-import {toast} from 'sonner';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Textarea} from '@/components/ui/textarea';
-import {Switch} from '@/components/ui/switch';
-import {Badge} from '@/components/ui/badge';
-import {api} from './api';
-import {Choice,Panel,Row} from './RulesPage';
-import {answerOf,Field,MathText} from './QuestionBank';
+import { t } from '@/i18n';
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight, ClipboardCheck, History, LoaderCircle, RefreshCw, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { NumberValueButton } from '@/components/rules/RulePrimitives';
+import { api } from './api';
+import GradedReviewItem from './components/grading/GradedReviewItem';
+import PendingReviewCard from './components/grading/PendingReviewCard';
 
-type Provider={id:string,name:string,baseUrl:string,model:string,visionModel:string,note:string,keyUrl?:string};
-export default function GradingPage({sessionId}:{sessionId:number}){
- const settings=useQuery({queryKey:['grading',sessionId],queryFn:()=>api('/api/grading')});
- const pending=useQuery({queryKey:['reviews',sessionId],queryFn:()=>api('/api/reviews'),refetchInterval:5000});
- const client=useQueryClient();
- const [config,setConfig]=useState<any>({mode:'manual',provider:'deepseek',endpoint:'https://api.deepseek.com/v1',model:'deepseek-chat',vision:false,passScore:60,apiKey:'',hasKey:false});
- const [dirty,setDirty]=useState(false);
- const [models,setModels]=useState<string[]>([]);
- const [result,setResult]=useState<{ok:boolean,message:string}|null>(null);
- const providers:Provider[]=settings.data?.providers||[];
- const provider=providers.find(p=>p.id===config.provider);
- useEffect(()=>{if(settings.data&&!dirty)setConfig({...settings.data,apiKey:''});},[settings.data]);
- function change(key:string,value:any){setDirty(true);setResult(null);setConfig((c:any)=>({...c,[key]:value}));}
- function pick(id:string){const p=providers.find(x=>x.id===id);setDirty(true);setResult(null);setModels([]);setConfig((c:any)=>({...c,provider:id,...(p&&p.id!=='custom'?{endpoint:p.baseUrl,model:c.vision&&p.visionModel?p.visionModel:p.model}:{})}));}
- const payload=()=>({endpoint:config.endpoint,model:config.model,vision:config.vision,apiKey:config.apiKey});
- const save=useMutation({mutationFn:(value:any)=>api('/api/grading','PUT',value),onSuccess:r=>{setConfig({...r,apiKey:''});setDirty(false);client.setQueryData(['grading',sessionId],r);toast.success('批改设置已保存');},onError:(e:any)=>toast.error(e.message)});
- const test=useMutation({mutationFn:()=>api('/api/grading/test','POST',payload()),onSuccess:r=>setResult({ok:r.ok,message:r.message+(r.ms?` · ${(r.ms/1000).toFixed(1)} 秒`:'')}),onError:(e:any)=>setResult({ok:false,message:e.message})});
- const list=useMutation({mutationFn:()=>api('/api/grading/models','POST',payload()),onSuccess:r=>{if(!r.ok)return toast.error(r.message);setModels(r.items);toast.success(`获取到 ${r.items.length} 个模型`);},onError:(e:any)=>toast.error(e.message)});
- function submit(){if(!Number.isFinite(Number(config.passScore))||Number(config.passScore)<1||Number(config.passScore)>100)return toast.error('及格分需要为 1–100');if(config.mode==='ai'){try{const url=new URL(config.endpoint);if(!/^https?:$/.test(url.protocol))throw 0;}catch{return toast.error('请填写完整的接口地址，例如 https://api.deepseek.com/v1');}if(!config.model.trim())return toast.error('请填写模型名称');if(!config.hasKey&&!config.apiKey.trim()&&config.provider!=='ollama')return toast.error('请填写 API Key');}save.mutate(config);}
- return <div className="sections"><Panel title="批改设置" icon={Bot}>
-  <Row title="批改方式" note="默认家长手动批改；AI 自动批改需要先在设置里配置模型 API"><Choice label="批改方式" value={config.mode} onChange={v=>change('mode',v)} options={[["manual","家长手动批改"],["ai","AI 自动批改"]]}/></Row>
-  <Row title="及格分"><Input className="w-24 text-center" aria-label="及格分" type="number" min={1} max={100} value={config.passScore} onChange={e=>change('passScore',e.target.value)}/></Row>
-  {config.mode==='ai'&&<div className="mt-4 rounded-xl border p-4 text-sm"><div className="flex flex-wrap items-center gap-3"><Badge variant="secondary">{settings.data?.hasKey?'AI 服务已配置':'AI 服务未配置'}</Badge><span className="text-muted-foreground">模型：{settings.data?.model||'未选择'}</span><Button variant="outline" size="sm" className="ml-auto" onClick={()=>{location.hash='/settings/ai';}}>去设置</Button></div><p className="mt-3 text-xs leading-6 text-muted-foreground">AI 失败或超时时，孩子可以在等待页选择「先跳过这题」，家长也可以手动批改。</p></div>}
-  <div className="flex justify-end mt-5"><Button disabled={save.isPending} onClick={submit}>保存批改设置</Button></div>
-</Panel><Panel title="待批作答" description="家长可以直接评分，也可以让 Agent 通过已验证的 API 批改" icon={ClipboardCheck}><div className="flex items-center justify-between mb-4"><Badge variant="secondary">{pending.data?.items?.length||0} 份待批</Badge><Button variant="ghost" size="sm" onClick={()=>pending.refetch()}><RefreshCw/>刷新</Button></div>{pending.isLoading?<p className="empty-state">正在读取作答…</p>:!pending.data?.items?.length?<p className="empty-state">暂时没有待批作答</p>:pending.data.items.map((r:any)=><Review key={r.id} review={r} sessionId={sessionId} ai={config.mode==='ai'}/>)}</Panel></div>
-}
-function Review({review:r,sessionId,ai}:{review:any,sessionId:number,ai:boolean}){
- const [score,setScore]=useState('60'),[feedback,setFeedback]=useState('');const client=useQueryClient();
- const submit=useMutation({mutationFn:(body:any)=>api('/api/reviews/'+r.id,'POST',body),onSuccess:()=>{client.invalidateQueries({queryKey:['reviews',sessionId]});client.invalidateQueries({queryKey:['state',sessionId]});toast.success('评分已提交');},onError:(e:any)=>toast.error(e.message)});
- const retry=useMutation({mutationFn:()=>api('/api/reviews/'+r.id+'/retry','POST',{}),onSuccess:()=>toast.success('已提交 AI 重试'),onError:(e:any)=>toast.error(e.message)});
- return <article className="review-card"><MathText text={r.question.q} className="font-medium text-base leading-7"/><p className="text-xs text-muted-foreground mt-5 mb-2">孩子的答案</p><MathText className="student-answer" text={r.input.text||'手写作答'}/>{r.input.drawing&&<img className="review-image" alt="孩子的手写答案" src={r.input.drawing}/>}<details className="mt-4 text-sm"><summary className="cursor-pointer text-muted-foreground">参考答案与评分标准</summary><MathText className="mt-3 leading-7" text={r.question.modelAnswer||answerOf(r.question)}/><MathText className="leading-7 text-muted-foreground" text={r.question.rubric||''}/></details>{r.feedback&&<p className="text-xs text-muted-foreground my-4">{r.feedback}</p>}<Row title="分数"><Input aria-label="分数" className="w-24 text-center" type="number" min={0} max={100} value={score} onChange={e=>setScore(e.target.value)}/></Row><Field label="批改意见"><Textarea value={feedback} onChange={e=>setFeedback(e.target.value)} rows={2}/></Field><div className="flex gap-2 justify-end">{ai&&<Button variant="outline" disabled={retry.isPending} onClick={()=>retry.mutate()}>AI 重试</Button>}<Button disabled={submit.isPending} onClick={()=>{const value=Number(score);if(score===''||!Number.isFinite(value)||value<0||value>100)return toast.error('请输入 0–100 分');submit.mutate({score:value,feedback});}}>提交评分</Button></div></article>
+export default function GradingPage({ sessionId }: { sessionId: number }) {
+  const settings = useQuery({ queryKey: ['grading', sessionId], queryFn: () => api('/api/grading') });
+  const pending = useQuery({
+    queryKey: ['reviews', sessionId],
+    queryFn: () => api('/api/reviews'),
+    refetchInterval: 5000,
+  });
+  // 批改完的作答从待批列表消失了，家长要能回看分数和批改意见；列表用 summary 模式，手写图按需再取
+  const graded = useQuery({
+    queryKey: ['reviews-graded', sessionId],
+    queryFn: () => api('/api/reviews?state=all&view=summary'),
+    refetchInterval: 15000,
+  });
+  const gradedItems: any[] = (graded.data?.items || []).filter(
+    (review: any) => review.state === 'graded',
+  );
+  const client = useQueryClient();
+  const [config, setConfig] = useState<any>({
+    mode: 'manual',
+    provider: 'deepseek',
+    endpoint: 'https://api.deepseek.com/v1',
+    model: 'deepseek-flash',
+    vision: false,
+    passScore: 60,
+    apiKey: '',
+    hasKey: false,
+  });
+  const [dirty, setDirty] = useState(false);
+  const [failedSignature, setFailedSignature] = useState('');
+  const [pendingIndex, setPendingIndex] = useState(0);
+  const pendingItems: any[] = pending.data?.items || [];
+  const safePendingIndex = pendingItems.length ? Math.min(pendingIndex, pendingItems.length - 1) : 0;
+  const activePending = pendingItems[safePendingIndex] || null;
+
+  useEffect(() => {
+    if (settings.data && !dirty) setConfig({ mode: 'manual', ...settings.data, apiKey: '' });
+  }, [settings.data, dirty]);
+
+  function change(key: string, value: any) {
+    setDirty(true);
+    setConfig((current: any) => ({ ...current, [key]: value }));
+  }
+
+  const passScoreNum = Number(config.passScore);
+  const payload = { mode: config.mode || 'manual', passScore: passScoreNum };
+  const signature = JSON.stringify(payload);
+  const latestSignature = useRef(signature);
+  latestSignature.current = signature;
+
+  const save = useMutation({
+    mutationFn: (value: any) => api('/api/grading', 'PUT', value),
+    onSuccess: (response, body) => {
+      client.setQueryData(['grading', sessionId], (old: any) =>
+        old ? { ...old, ...response } : response,
+      );
+      if (latestSignature.current === JSON.stringify(body)) {
+        setConfig((old: any) => ({ ...old, ...response, apiKey: '' }));
+        setDirty(false);
+        setFailedSignature('');
+        toast.success(t('common.t011'));
+      }
+    },
+    onError: (error: any, body) => {
+      setFailedSignature(JSON.stringify(body));
+      toast.error(error.message || t('common.t008'));
+    },
+  });
+
+  const aiConfigured = !!(
+    settings.data?.endpoint &&
+    settings.data?.model &&
+    (settings.data?.hasKey ||
+      settings.data?.provider === 'ollama' ||
+      settings.data?.provider === 'custom')
+  );
+
+  // 即使 AI 服务尚未配置，也允许先保存「批改方式」与「及格分」，方便下一步再去填写模型 API
+  const valid =
+    String(config.passScore).trim() !== '' &&
+    Number.isInteger(passScoreNum) &&
+    passScoreNum >= 1 &&
+    passScoreNum <= 100;
+
+  useEffect(() => {
+    if (!dirty || !valid || save.isPending || failedSignature === signature) return;
+    const timer = window.setTimeout(() => save.mutate(payload), 800);
+    return () => window.clearTimeout(timer);
+  }, [signature, dirty, valid, save.isPending, failedSignature]);
+
+  return (
+    <div className="space-y-5">
+      <section className="space-y-2">
+        <p className="px-1 text-xs font-medium text-muted-foreground">{t('grading.t020')}</p>
+        <div className="overflow-hidden rounded-2xl bg-card px-4 py-1 dark:border dark:border-border sm:px-5">
+          <div className="divide-y divide-border/60">
+            <div className="flex items-center justify-between gap-3 py-3.5">
+              <span className="text-sm font-medium">{t('grading.t021')}</span>
+              <Select value={config.mode || 'manual'} onValueChange={value => change('mode', value)}>
+                <SelectTrigger variant="inline" aria-label={t('grading.t021')}>
+                  <SelectValue>
+                    {config.mode === 'ai' ? t('grading.t022') : t('grading.t023')}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="manual">{t('grading.t023')}</SelectItem>
+                  <SelectItem value="ai">{t('grading.t022')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-3.5">
+              <span className="text-sm font-medium">{t('grading.t024')}</span>
+              <NumberValueButton
+                label={t('grading.t024')}
+                value={Number.isFinite(passScoreNum) && passScoreNum >= 1 ? passScoreNum : 60}
+                min={1}
+                max={100}
+                unit={t('grading.t002')}
+                presets={[60, 70, 75, 80, 85, 90]}
+                onChange={v => change('passScore', v)}
+              />
+            </div>
+            {config.mode === 'ai' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  location.hash = '/settings/ai';
+                }}
+                className="flex w-full items-center justify-between gap-3 py-3.5 text-left transition-opacity active:opacity-70"
+              >
+                <span className="text-sm font-medium text-foreground">{t('grading.t025')}</span>
+                <span className="inline-flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
+                  <span className="truncate">
+                    {aiConfigured ? settings.data?.model || t('grading.t026') : t('ai.t041')}
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
+                </span>
+              </button>
+            ) : (
+              <div className="flex items-center justify-between gap-3 py-3.5">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                    <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    <span>{aiConfigured ? t('grading.aiEnableAction') : t('grading.aiSetupAction')}</span>
+                  </div>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {aiConfigured ? t('grading.aiReadyHint') : t('grading.aiSetupHint')}
+                  </p>
+                </div>
+                {aiConfigured ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 shrink-0 rounded-full px-3 text-xs"
+                    disabled={save.isPending}
+                    onClick={() => change('mode', 'ai')}
+                  >
+                    {t('grading.aiEnableAction')}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 shrink-0 rounded-full px-3 text-xs"
+                    onClick={() => {
+                      location.hash = '/settings/ai';
+                    }}
+                  >
+                    {t('grading.t025')}
+                    <ChevronRight className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <p className="text-xs font-medium text-muted-foreground">{t('grading.t027')} <span className="tabular-nums">{pendingItems.length}</span> {t('grading.t028')}</p>
+          <div className="flex items-center gap-1">
+            {pendingItems.length > 1 && (
+              <div className="me-1 inline-flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label={t('bank.t173')}
+                  disabled={safePendingIndex <= 0}
+                  onClick={() => setPendingIndex(Math.max(0, safePendingIndex - 1))}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {safePendingIndex + 1} / {pendingItems.length}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label={t('bank.t174')}
+                  disabled={safePendingIndex >= pendingItems.length - 1}
+                  onClick={() => setPendingIndex(Math.min(pendingItems.length - 1, safePendingIndex + 1))}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            )}
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={() => pending.refetch()}>
+              <RefreshCw className="size-3.5" />{t('grading.t029')}</Button>
+          </div>
+        </div>
+        <div className="overflow-hidden rounded-2xl bg-card px-4 dark:border dark:border-border sm:px-5">
+          {pending.isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <LoaderCircle className="animate-spin" />{t('grading.t030')}</div>
+          ) : !activePending ? (
+            <Empty className="rounded-none border-0 py-12">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <ClipboardCheck />
+                </EmptyMedia>
+                <EmptyTitle>{t('grading.t031')}</EmptyTitle>
+                <EmptyDescription>{t('grading.t032')}</EmptyDescription>
+              </EmptyHeader>
+              {config.mode !== 'ai' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="mt-2 gap-1.5 rounded-full"
+                  disabled={save.isPending}
+                  onClick={() => {
+                    if (aiConfigured) change('mode', 'ai');
+                    else location.hash = '/settings/ai';
+                  }}
+                >
+                  <Sparkles className="size-3.5 text-primary" />
+                  {aiConfigured ? t('grading.aiEnableAction') : t('grading.aiSetupAction')}
+                </Button>
+              )}
+            </Empty>
+          ) : (
+            <PendingReviewCard
+              key={activePending.id}
+              review={activePending}
+              sessionId={sessionId}
+              ai={config.mode === 'ai'}
+            />
+          )}
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <p className="text-xs font-medium text-muted-foreground">{t('grading.t033')} <span className="tabular-nums">{gradedItems.length}</span> {t('grading.t028')}</p>
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={() => graded.refetch()}>
+            <RefreshCw className="size-3.5" />{t('grading.t029')}</Button>
+        </div>
+        <div className="overflow-hidden rounded-2xl bg-card px-4 dark:border dark:border-border sm:px-5">
+          {graded.isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <LoaderCircle className="animate-spin" />{t('grading.t034')}</div>
+          ) : !gradedItems.length ? (
+            <Empty className="rounded-none border-0 py-12">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <History />
+                </EmptyMedia>
+                <EmptyTitle>{t('grading.t035')}</EmptyTitle>
+                <EmptyDescription>{t('grading.t036')}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            gradedItems.map((review: any) => <GradedReviewItem key={review.id} review={review} />)
+          )}
+        </div>
+      </section>
+    </div>
+  );
 }

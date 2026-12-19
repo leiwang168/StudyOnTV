@@ -1,0 +1,1 @@
+import{j as s,bB as a,bC as t,bD as o}from"./index-QBYQvveY.js";function i({...l}){return s.jsx(a,{"data-slot":"collapsible",...l})}function n({...l}){return s.jsx(t,{"data-slot":"collapsible-trigger",...l})}function r({...l}){return s.jsx(o,{"data-slot":"collapsible-content",...l})}export{i as C,n as a,r as b};

@@ -1,33 +1,136 @@
-import {useEffect,useState} from 'react';
-import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {Download,RefreshCw,Trash2} from 'lucide-react';
-import {toast} from 'sonner';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Switch} from '@/components/ui/switch';
-import {api,downloadLogs} from './api';
-import {Panel,Row} from './RulesPage';
+import { t } from '@/i18n';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download, RefreshCw, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { InlineConfirm } from '@/components/ui/inline-confirm';
+import { Input } from '@/components/ui/input';
+import { SectionHeading } from '@/components/ui/section-heading';
+import { Switch } from '@/components/ui/switch';
+import { SettingItem, SettingsCard } from '@/components/device/DeviceSettingsFrame';
+import { api, downloadLogs } from './api';
+import { useViewPref } from './lib/view-prefs';
 
-export default function LogsPage({sessionId}:{sessionId:number}){
- const client=useQueryClient();
- const [auto,setAuto]=useState(true),[query,setQuery]=useState(''),[busy,setBusy]=useState(false);
- const logs=useQuery({queryKey:['logs',sessionId],queryFn:()=>api('/api/logs?limit=1200'),refetchInterval:auto?3000:false});
- useEffect(()=>{if(auto)void logs.refetch();},[auto]);
- const lines:string[]=logs.data?.lines||[];
- const shown=query.trim()?lines.filter(l=>l.toLowerCase().includes(query.trim().toLowerCase())):lines;
- async function clear(){if(!window.confirm('清空本机诊断日志？导出的旧文件不受影响。'))return;try{await api('/api/logs','DELETE');client.invalidateQueries({queryKey:['logs',sessionId]});toast.success('日志已清空');}catch(e:any){toast.error(e.message);}}
- async function exportLogs(){setBusy(true);try{await downloadLogs();toast.success('日志包已开始下载');}catch(e:any){toast.error(e.message);}finally{setBusy(false);}}
+export default function LogsPage({ sessionId }: { sessionId: number }) {
+  const client = useQueryClient();
+  const [query, setQuery] = useViewPref<string>(
+    'logs.query',
+    '',
+    (v): v is string => typeof v === 'string',
+  );
+  const [busy, setBusy] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const logs = useQuery({
+    queryKey: ['logs', sessionId],
+    queryFn: () => api('/api/logs?limit=1200'),
+  });
+  const device = useQuery({
+    queryKey: ['device', sessionId],
+    queryFn: () => api('/api/device'),
+  });
+  const crash = useMutation({
+    mutationFn: (patch: { consent?: boolean }) => api('/api/device/crash', 'PUT', patch),
+    onSuccess: (result: any) => {
+      client.setQueryData(['device', sessionId], (old: any) =>
+        old ? { ...old, crashUpload: result.crashUpload } : old,
+      );
+      client.invalidateQueries({ queryKey: ['device', sessionId] });
+    },
+    onError: (error: any) => toast.error(error.message),
+  });
 
- return <Panel title="诊断日志" icon={RefreshCw} description="记录权限、计时、音频、更新和异常；只保存在本机，不会自动上传">
-  <Row title="自动刷新" note="每 3 秒刷新，方便边操作边看"><Switch aria-label="自动刷新日志" checked={auto} onCheckedChange={setAuto}/></Row>
-  <div className="flex flex-wrap items-center gap-2 py-4">
-   <Button variant="outline" onClick={()=>logs.refetch()} disabled={logs.isFetching}><RefreshCw className={logs.isFetching?'animate-spin':''}/>刷新</Button>
-   <Button variant="outline" onClick={exportLogs} disabled={busy}><Download/>导出日志包</Button>
-   <Button variant="ghost" className="text-destructive" onClick={clear}><Trash2/>清空</Button>
-   <Input className="ml-auto w-full sm:w-64" placeholder="筛选关键字，例如 Gate、Audio、403" value={query} onChange={e=>setQuery(e.target.value)}/>
-  </div>
-  <p className="text-xs leading-6 text-muted-foreground">导出包含最近的运行日志、设备型号 / 系统版本、权限与服务状态，不包含管理密码、API Key 或令牌。遇到问题时把 zip 发给开发者即可。</p>
-  <pre className="mt-3 max-h-[55svh] overflow-auto rounded-xl border bg-secondary/40 p-3 font-mono text-[11px] leading-5 whitespace-pre-wrap break-all">{logs.isLoading?'正在读取日志…':shown.length?shown.join('\n'):'暂时没有日志。'}</pre>
-  <p className="mt-2 text-xs text-muted-foreground">共 {lines.length} 行{query?`，筛选出 ${shown.length} 行`:''}。</p>
- </Panel>;
+  const lines: string[] = logs.data?.lines || [];
+  const shown = query.trim()
+    ? lines.filter(line => line.toLowerCase().includes(query.trim().toLowerCase()))
+    : lines;
+  const localOnly = !!device.data?.localOnly;
+
+  async function clear() {
+    if (clearing) return;
+    setClearing(true);
+    try {
+      await api('/api/logs', 'DELETE');
+      client.invalidateQueries({ queryKey: ['logs', sessionId] });
+      toast.success(t('logs.t002'));
+    } catch (error: any) {
+      toast.error(error.message);
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  async function exportLogs() {
+    setBusy(true);
+    try {
+      await downloadLogs();
+      toast.success(t('logs.t003'));
+    } catch (error: any) {
+      toast.error(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <section className="space-y-2">
+        <SectionHeading
+          icon={RefreshCw}
+          title={t('common.t025')}
+          action={
+            <Button size="sm" variant="outline" onClick={() => logs.refetch()} disabled={logs.isFetching}>
+              <RefreshCw className={logs.isFetching ? 'animate-spin' : ''} />{t('grading.t029')}</Button>
+          }
+        />
+        <Card className="gap-0 overflow-hidden py-0 shadow-xs">
+          <CardContent className="px-4 sm:px-5">
+            <div className="flex flex-wrap items-center gap-2 border-b border-border/60 py-3">
+              <Input
+                className="h-9 min-w-[140px] flex-1"
+                aria-label={t('logs.t009')}
+                placeholder={t('logs.t010')}
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+              />
+              <Button size="sm" variant="outline" className="shrink-0" onClick={exportLogs} disabled={busy}>
+                <Download />{t('logs.t008')}
+              </Button>
+              <InlineConfirm
+                confirmLabel={t('extra.t009')}
+                pending={clearing}
+                disabled={clearing}
+                onConfirm={clear}
+                trigger={open => (
+                  <Button size="sm" variant="ghost" className="shrink-0 text-destructive" disabled={clearing} onClick={open}>
+                    <Trash2 />{t('common.t019')}
+                  </Button>
+                )}
+              />
+            </div>
+            <pre className="my-4 max-h-[55svh] overflow-auto rounded-lg bg-muted/45 p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all">
+              {logs.isLoading ? t('logs.t011') : shown.length ? shown.join('\n') : t('logs.t012')}
+            </pre>
+            <p className="pb-4 text-xs text-muted-foreground">
+              {t('common.t017')} {lines.length} {t('logs.t013')}{query ? t('logs.t014', { p1: shown.length }) : ''}
+            </p>
+          </CardContent>
+        </Card>
+      </section>
+
+      {!localOnly && device.data && (
+        <SettingsCard>
+          <SettingItem title={t('device.t104')}>
+            <Switch
+              aria-label={t('device.t104')}
+              checked={!!device.data?.crashUpload?.consent}
+              disabled={crash.isPending}
+              onCheckedChange={value => crash.mutate({ consent: value })}
+            />
+          </SettingItem>
+        </SettingsCard>
+      )}
+    </div>
+  );
 }
